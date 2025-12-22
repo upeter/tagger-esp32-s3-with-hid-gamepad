@@ -1,0 +1,47 @@
+# ESP-IDF build output
+/build/
+/build-*/
+
+# SDK configuration (usually user/machine-specific)
+sdkconfig
+sdkconfig.old
+sdkconfig.ci
+
+# Managed components / dependency locks
+/managed_components/
+/dependencies.lock
+
+# CMake / Ninja intermediates
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+cmake-build-*/
+compile_commands.json
+
+# Partition / generated artifacts
+partition_table/*
+!partition_table/*.csv
+
+# GDB / debugging helpers
+gdbinit/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+/.pytest_cache/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Misc
+*.log
+*.tmp
