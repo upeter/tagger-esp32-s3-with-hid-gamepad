@@ -14,8 +14,8 @@
 #include "driver/gpio.h"
 
 #define HOST_LIB_TASK_PRIORITY    2
-#define CLASS_TASK_PRIORITY     3
-#define APP_QUIT_PIN                CONFIG_APP_QUIT_PIN
+#define CLASS_TASK_PRIORITY       3
+#define APP_QUIT_PIN              CONFIG_APP_QUIT_PIN
 
 #ifdef CONFIG_USB_HOST_ENABLE_ENUM_FILTER_CALLBACK
 #define ENABLE_ENUM_FILTER_CALLBACK
@@ -26,7 +26,7 @@ extern void class_driver_client_deregister(void);
 
 static const char *TAG = "USB host lib";
 
-QueueHandle_t app_event_queue = NULL;
+QueueHandle_t app_event_queue = nullptr;
 
 /**
  * @brief APP event group
@@ -56,7 +56,7 @@ typedef struct {
 static void gpio_cb(void *arg)
 {
     const app_event_queue_t evt_queue = {
-        .event_group = APP_EVENT,
+        APP_EVENT,
     };
 
     BaseType_t xTaskWoken = pdFALSE;
@@ -107,19 +107,18 @@ static bool set_config_cb(const usb_device_desc_t *dev_desc, uint8_t *bConfigura
 static void usb_host_lib_task(void *arg)
 {
     ESP_LOGI(TAG, "Installing USB Host Library");
-    usb_host_config_t host_config = {
-        .skip_phy_setup = false,
-        .intr_flags = ESP_INTR_FLAG_LEVEL1,
-# ifdef ENABLE_ENUM_FILTER_CALLBACK
-        .enum_filter_cb = set_config_cb,
-# endif // ENABLE_ENUM_FILTER_CALLBACK
-        .peripheral_map = BIT0,
-    };
+    usb_host_config_t host_config = {};
+    host_config.skip_phy_setup = false;
+    host_config.intr_flags = ESP_INTR_FLAG_LEVEL1;
+#ifdef ENABLE_ENUM_FILTER_CALLBACK
+    host_config.enum_filter_cb = set_config_cb;
+#endif // ENABLE_ENUM_FILTER_CALLBACK
+    host_config.peripheral_map = BIT0;
     ESP_ERROR_CHECK(usb_host_install(&host_config));
     ESP_LOGI(TAG, "USB Host installed with peripheral map 0x%x", host_config.peripheral_map);
 
     //Signalize the app_main, the USB host library has been installed
-    xTaskNotifyGive(arg);
+    xTaskNotifyGive(static_cast<TaskHandle_t>(arg));
 
     bool has_clients = true;
     bool has_devices = false;
@@ -145,29 +144,30 @@ static void usb_host_lib_task(void *arg)
 
     //Uninstall the USB Host Library
     ESP_ERROR_CHECK(usb_host_uninstall());
-    vTaskSuspend(NULL);
+    vTaskSuspend(nullptr);
 }
 
-void app_main(void)
+extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "USB host library example");
 
     // Init BOOT button: Pressing the button simulates app request to exit
     // It will uninstall the class driver and USB Host Lib
-    const gpio_config_t input_pin = {
-        .pin_bit_mask = BIT64(APP_QUIT_PIN),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-        .intr_type = GPIO_INTR_NEGEDGE,
-    };
+    gpio_config_t input_pin = {};
+    input_pin.pin_bit_mask = BIT64(APP_QUIT_PIN);
+    input_pin.mode = GPIO_MODE_INPUT;
+    input_pin.pull_up_en = GPIO_PULLUP_ENABLE;
+    input_pin.intr_type = GPIO_INTR_NEGEDGE;
+
     ESP_ERROR_CHECK(gpio_config(&input_pin));
     ESP_ERROR_CHECK(gpio_install_isr_service(ESP_INTR_FLAG_LEVEL1));
-    ESP_ERROR_CHECK(gpio_isr_handler_add(APP_QUIT_PIN, gpio_cb, NULL));
+    ESP_ERROR_CHECK(gpio_isr_handler_add(static_cast<gpio_num_t>(APP_QUIT_PIN), gpio_cb, nullptr));
 
     app_event_queue = xQueueCreate(10, sizeof(app_event_queue_t));
-    app_event_queue_t evt_queue;
+    app_event_queue_t evt_queue{};
 
-    TaskHandle_t host_lib_task_hdl, class_driver_task_hdl;
+    TaskHandle_t host_lib_task_hdl = nullptr;
+    TaskHandle_t class_driver_task_hdl = nullptr;
 
     // Create usb host lib task
     BaseType_t task_created;
@@ -181,13 +181,13 @@ void app_main(void)
     assert(task_created == pdTRUE);
 
     // Wait until the USB host library is installed
-    ulTaskNotifyTake(false, 1000);
+    ulTaskNotifyTake(pdFALSE, 1000);
 
     // Create class driver task
     task_created = xTaskCreatePinnedToCore(class_driver_task,
                                            "class",
                                            5 * 1024,
-                                           NULL,
+                                           nullptr,
                                            CLASS_TASK_PRIORITY,
                                            &class_driver_task_hdl,
                                            0);
@@ -195,7 +195,7 @@ void app_main(void)
     // Add a short delay to let the tasks run
     vTaskDelay(10);
 
-    while (1) {
+    while (true) {
         if (xQueueReceive(app_event_queue, &evt_queue, portMAX_DELAY)) {
             if (APP_EVENT == evt_queue.event_group) {
                 // User pressed button
@@ -219,7 +219,7 @@ void app_main(void)
     vTaskDelete(host_lib_task_hdl);
 
     // Delete interrupt and queue
-    gpio_isr_handler_remove(APP_QUIT_PIN);
+    gpio_isr_handler_remove(static_cast<gpio_num_t>(APP_QUIT_PIN));
     xQueueReset(app_event_queue);
     vQueueDelete(app_event_queue);
     ESP_LOGI(TAG, "End of the example");

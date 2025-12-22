@@ -27,7 +27,7 @@ typedef struct {
     usb_host_client_handle_t client_hdl;
     uint8_t dev_addr;
     usb_device_handle_t dev_hdl;
-    action_t actions;
+    uint8_t actions;
 } usb_device_t;
 
 typedef struct {
@@ -50,17 +50,17 @@ typedef struct {
 } class_driver_t;
 
 static const char *TAG = "CLASS";
-static class_driver_t *s_driver_obj;
+static class_driver_t *s_driver_obj = nullptr;
 
 static void client_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg)
 {
-    class_driver_t *driver_obj = (class_driver_t *)arg;
+    auto *driver_obj = static_cast<class_driver_t *>(arg);
     switch (event_msg->event) {
     case USB_HOST_CLIENT_EVENT_NEW_DEV:
         // Save the device address
         xSemaphoreTake(driver_obj->constant.mux_lock, portMAX_DELAY);
         driver_obj->mux_protected.device[event_msg->new_dev.address].dev_addr = event_msg->new_dev.address;
-        driver_obj->mux_protected.device[event_msg->new_dev.address].dev_hdl = NULL;
+        driver_obj->mux_protected.device[event_msg->new_dev.address].dev_hdl = nullptr;
         // Open the device next
         driver_obj->mux_protected.device[event_msg->new_dev.address].actions |= ACTION_OPEN_DEV;
         // Set flag
@@ -96,12 +96,12 @@ static void action_open_dev(usb_device_t *device_obj)
 
 static void action_get_info(usb_device_t *device_obj)
 {
-    assert(device_obj->dev_hdl != NULL);
+    assert(device_obj->dev_hdl != nullptr);
     ESP_LOGI(TAG, "Getting device information");
     usb_device_info_t dev_info;
     ESP_ERROR_CHECK(usb_host_device_info(device_obj->dev_hdl, &dev_info));
     ESP_LOGI(TAG, "\t%s speed", (char *[]) {
-        "Low", "Full", "High"
+        (char *)"Low", (char *)"Full", (char *)"High"
     }[dev_info.speed]);
     ESP_LOGI(TAG, "\tParent info:");
     if (dev_info.parent.dev_hdl) {
@@ -120,7 +120,7 @@ static void action_get_info(usb_device_t *device_obj)
 
 static void action_get_dev_desc(usb_device_t *device_obj)
 {
-    assert(device_obj->dev_hdl != NULL);
+    assert(device_obj->dev_hdl != nullptr);
     ESP_LOGI(TAG, "Getting device descriptor");
     const usb_device_desc_t *dev_desc;
     ESP_ERROR_CHECK(usb_host_get_device_descriptor(device_obj->dev_hdl, &dev_desc));
@@ -131,18 +131,18 @@ static void action_get_dev_desc(usb_device_t *device_obj)
 
 static void action_get_config_desc(usb_device_t *device_obj)
 {
-    assert(device_obj->dev_hdl != NULL);
+    assert(device_obj->dev_hdl != nullptr);
     ESP_LOGI(TAG, "Getting config descriptor");
     const usb_config_desc_t *config_desc;
     ESP_ERROR_CHECK(usb_host_get_active_config_descriptor(device_obj->dev_hdl, &config_desc));
-    usb_print_config_descriptor(config_desc, NULL);
+    usb_print_config_descriptor(config_desc, nullptr);
     // Get the device's string descriptors next
     device_obj->actions |= ACTION_GET_STR_DESC;
 }
 
 static void action_get_str_desc(usb_device_t *device_obj)
 {
-    assert(device_obj->dev_hdl != NULL);
+    assert(device_obj->dev_hdl != nullptr);
     usb_device_info_t dev_info;
     ESP_ERROR_CHECK(usb_host_device_info(device_obj->dev_hdl, &dev_info));
     if (dev_info.str_desc_manufacturer) {
@@ -162,7 +162,7 @@ static void action_get_str_desc(usb_device_t *device_obj)
 static void action_close_dev(usb_device_t *device_obj)
 {
     ESP_ERROR_CHECK(usb_host_device_close(device_obj->client_hdl, device_obj->dev_hdl));
-    device_obj->dev_hdl = NULL;
+    device_obj->dev_hdl = nullptr;
     device_obj->dev_addr = 0;
 }
 
@@ -198,15 +198,15 @@ static void class_driver_device_handle(usb_device_t *device_obj)
 
 void class_driver_task(void *arg)
 {
-    class_driver_t driver_obj = {0};
-    usb_host_client_handle_t class_driver_client_hdl = NULL;
+    class_driver_t driver_obj = {};
+    usb_host_client_handle_t class_driver_client_hdl = nullptr;
 
     ESP_LOGI(TAG, "Registering Client");
 
     SemaphoreHandle_t mux_lock = xSemaphoreCreateMutex();
-    if (mux_lock == NULL) {
+    if (mux_lock == nullptr) {
         ESP_LOGE(TAG, "Unable to create class driver mutex");
-        vTaskSuspend(NULL);
+        vTaskSuspend(nullptr);
         return;
     }
 
@@ -215,7 +215,7 @@ void class_driver_task(void *arg)
         .max_num_event_msg = CLIENT_NUM_EVENT_MSG,
         .async = {
             .client_event_callback = client_event_cb,
-            .callback_arg = (void *) &driver_obj,
+            .callback_arg = (void *)&driver_obj,
         },
     };
     ESP_ERROR_CHECK(usb_host_client_register(&client_config, &class_driver_client_hdl));
@@ -229,7 +229,7 @@ void class_driver_task(void *arg)
 
     s_driver_obj = &driver_obj;
 
-    while (1) {
+    while (true) {
         // Driver has unhandled devices, handle all devices first
         if (driver_obj.mux_protected.flags.unhandled_devices) {
             xSemaphoreTake(driver_obj.constant.mux_lock, portMAX_DELAY);
@@ -253,10 +253,10 @@ void class_driver_task(void *arg)
 
     ESP_LOGI(TAG, "Deregistering Class Client");
     ESP_ERROR_CHECK(usb_host_client_deregister(class_driver_client_hdl));
-    if (mux_lock != NULL) {
+    if (mux_lock != nullptr) {
         vSemaphoreDelete(mux_lock);
     }
-    vTaskSuspend(NULL);
+    vTaskSuspend(nullptr);
 }
 
 void class_driver_client_deregister(void)
@@ -264,7 +264,7 @@ void class_driver_client_deregister(void)
     // Mark all opened devices
     xSemaphoreTake(s_driver_obj->constant.mux_lock, portMAX_DELAY);
     for (uint8_t i = 0; i < DEV_MAX_COUNT; i++) {
-        if (s_driver_obj->mux_protected.device[i].dev_hdl != NULL) {
+        if (s_driver_obj->mux_protected.device[i].dev_hdl != nullptr) {
             // Mark device to close
             s_driver_obj->mux_protected.device[i].actions |= ACTION_CLOSE_DEV;
             // Set flag
