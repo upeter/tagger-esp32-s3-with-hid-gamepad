@@ -8,12 +8,18 @@ static const char *TAG_F710 = "F710";
 
 static F710State s_state{};
 static F710NotifyCallback s_notify_cb = nullptr;
+static bool s_verbose_report_logging = false;
 
 F710Class F710;
 
 void F710Class::attach(F710NotifyCallback cb)
 {
     s_notify_cb = cb;
+}
+
+void F710Class::setVerboseReportLogging(bool enabled)
+{
+    s_verbose_report_logging = enabled;
 }
 
 // Helper to map signed 16-bit axis to 0-255 range.
@@ -151,18 +157,20 @@ void F710_handleReport(const uint8_t *data, int length)
         append_flag(s_state.share_Back, "SHARE_BACK");
         append_flag(s_state.options_Start, "OPTIONS_START");
 
-        ESP_LOGI(TAG_F710,
-                 "len=%d raw=%s wButtons=0x%04x lt=%u rt=%u LX=%d LY=%d RX=%d RY=%d active=[%s]",
-                 length,
-                 hex_buf,
-                 wButtons,
-                 (unsigned)lt,
-                 (unsigned)rt,
-                 s_state.lStickX,
-                 s_state.lStickY,
-                 s_state.rStickX,
-                 s_state.rStickY,
-                 active);
+        if (s_verbose_report_logging) {
+            ESP_LOGI(TAG_F710,
+                     "len=%d raw=%s wButtons=0x%04x lt=%u rt=%u LX=%d LY=%d RX=%d RY=%d active=[%s]",
+                     length,
+                     hex_buf,
+                     wButtons,
+                     (unsigned)lt,
+                     (unsigned)rt,
+                     s_state.lStickX,
+                     s_state.lStickY,
+                     s_state.rStickX,
+                     s_state.rStickY,
+                     active);
+        }
     }
 
     if (s_notify_cb) {

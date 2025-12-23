@@ -48,6 +48,11 @@ public:
     // Attach a callback similar to PS4.notify(). Pass nullptr to detach.
     void attach(F710NotifyCallback cb);
 
+    // Enable or disable verbose report logging from F710_handleReport.
+    // By default this is disabled; enable it when you want to see
+    // all decoded reports (sticks, buttons, raw bytes) in the log.
+    void setVerboseReportLogging(bool enabled);
+
     // Accessors modelled after the PS4 API, but with more explicit types.
     // Stick values are normalized to the range [0, 255] (0 = full negative,
     // 128 = centre, 255 = full positive).
