@@ -10,6 +10,7 @@
 #include "freertos/semphr.h"
 #include "esp_log.h"
 #include "usb/usb_host.h"
+#include "f710_gamepad.h"
 
 #define CLIENT_NUM_EVENT_MSG        5
 
@@ -80,36 +81,6 @@ static class_driver_t s_driver_obj_storage = {};
 static class_driver_t *s_driver_obj = &s_driver_obj_storage;
 
 static void f710_transfer_cb(usb_transfer_t *transfer);
-
-static void f710_log_report(const uint8_t *data, int length)
-{
-    if (length <= 0 || data == nullptr) {
-        return;
-    }
-
-    // Log first few bytes in hex so the user can inspect the raw report
-    char hex_buf[64] = {0};
-    int pos = 0;
-    int max_bytes = length < 8 ? length : 8;
-    for (int i = 0; i < max_bytes && pos < (int)sizeof(hex_buf) - 3; i++) {
-        int written = snprintf(&hex_buf[pos], sizeof(hex_buf) - pos, "%02X ", data[i]);
-        if (written <= 0) {
-            break;
-        }
-        pos += written;
-    }
-    ESP_LOGI(TAG, "F710 report len=%d bytes: %s", length, hex_buf);
-
-    // F710 in XInput mode typically uses 16-bit axes. Try to interpret
-    // a common layout so that stick movement is easy to see.
-    if (length >= 12) {
-        int16_t lx = (int16_t)((uint16_t)data[4] | ((uint16_t)data[5] << 8));
-        int16_t ly = (int16_t)((uint16_t)data[6] | ((uint16_t)data[7] << 8));
-        int16_t rx = (int16_t)((uint16_t)data[8] | ((uint16_t)data[9] << 8));
-        int16_t ry = (int16_t)((uint16_t)data[10] | ((uint16_t)data[11] << 8));
-        ESP_LOGI(TAG, "F710 sticks: LX=%d LY=%d RX=%d RY=%d", lx, ly, rx, ry);
-    }
-}
 
 static void client_event_cb(const usb_host_client_event_msg_t *event_msg, void *arg)
 {
@@ -440,7 +411,7 @@ static void f710_transfer_cb(usb_transfer_t *transfer)
     }
 
     if (transfer->status == USB_TRANSFER_STATUS_COMPLETED) {
-        f710_log_report(transfer->data_buffer, transfer->actual_num_bytes);
+        F710_handleReport(transfer->data_buffer, transfer->actual_num_bytes);
     } else {
         ESP_LOGW(TAG, "F710: transfer status %d", (int)transfer->status);
     }
