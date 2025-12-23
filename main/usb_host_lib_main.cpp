@@ -12,6 +12,7 @@
 #include "esp_intr_alloc.h"
 #include "usb/usb_host.h"
 #include "driver/gpio.h"
+#include "f710_gamepad.h"
 
 #define HOST_LIB_TASK_PRIORITY    2
 #define CLASS_TASK_PRIORITY       3
@@ -147,6 +148,27 @@ static void usb_host_lib_task(void *arg)
     vTaskSuspend(nullptr);
 }
 
+// Example callback for the Logitech F710. This is invoked on every
+// HID report and simply logs stick movements when they deviate from
+// the centred position.
+static void f710_example_callback(const F710State &state)
+{
+    // Normalized stick values from 0..255 (128 = centre)
+    uint8_t lx = F710.LStickX_LX();
+    uint8_t ly = F710.LStickY_LY();
+    uint8_t rx = F710.RStickX_RX();
+    uint8_t ry = F710.RStickY_RY();
+
+    if (lx != 128 || ly != 128 || rx != 128 || ry != 128) {
+        ESP_LOGI("F710_CB", "Sticks: LX=%u LY=%u RX=%u RY=%u",
+                 (unsigned)lx, (unsigned)ly, (unsigned)rx, (unsigned)ry);
+    }
+
+	if(F710.R1_RB()) {
+		ESP_LOGI("F710_CB", "RB Pressed");
+	}
+}
+
 extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "USB host library example");
@@ -192,6 +214,11 @@ extern "C" void app_main(void)
                                            &class_driver_task_hdl,
                                            0);
     assert(task_created == pdTRUE);
+
+    // Register example callback for the F710 gamepad so stick
+    // movements are logged automatically when reports arrive.
+    F710.attach(f710_example_callback);
+
     // Add a short delay to let the tasks run
     vTaskDelay(10);
 

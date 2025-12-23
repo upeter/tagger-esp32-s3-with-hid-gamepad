@@ -166,6 +166,6 @@ void F710_handleReport(const uint8_t *data, int length)
     }
 
     if (s_notify_cb) {
-        s_notify_cb();
+        s_notify_cb(s_state);
     }
 }

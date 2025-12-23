@@ -39,9 +39,9 @@ struct F710State {
 };
 
 // Notification callback invoked when a new HID report has been parsed
-// and the F710State has been updated. The callback follows the PS4
-// style (no arguments); use the global F710 object to query state.
-typedef void (*F710NotifyCallback)();
+// and the F710State has been updated. The callback receives the
+// current state so you can react directly to inputs.
+typedef void (*F710NotifyCallback)(const F710State &state);
 
 class F710Class {
 public:
