@@ -169,6 +169,44 @@ static void f710_example_callback(const F710State &state)
 	}
 }
 
+// Wait for the application quit event from the BOOT button.
+static void wait_for_quit_event(app_event_queue_t &evt_queue)
+{
+    while (true) {
+        if (xQueueReceive(app_event_queue, &evt_queue, portMAX_DELAY)) {
+            if (APP_EVENT == evt_queue.event_group) {
+                // User pressed button
+                usb_host_lib_info_t lib_info;
+                ESP_ERROR_CHECK(usb_host_lib_info(&lib_info));
+                if (lib_info.num_devices != 0) {
+                    ESP_LOGW(TAG, "Shutdown with attached devices.");
+                }
+                // End while cycle
+                break;
+            }
+        }
+    }
+}
+
+// Perform graceful shutdown once the quit event has been received.
+static void shutdown_usb_host_app(TaskHandle_t class_driver_task_hdl,
+                                  TaskHandle_t host_lib_task_hdl)
+{
+    // Deregister client
+    class_driver_client_deregister();
+    vTaskDelay(10);
+
+    // Delete the tasks
+    vTaskDelete(class_driver_task_hdl);
+    vTaskDelete(host_lib_task_hdl);
+
+    // Delete interrupt and queue
+    gpio_isr_handler_remove(static_cast<gpio_num_t>(APP_QUIT_PIN));
+    xQueueReset(app_event_queue);
+    vQueueDelete(app_event_queue);
+    ESP_LOGI(TAG, "End of the example");
+}
+
 extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "USB host library example");
@@ -222,32 +260,7 @@ extern "C" void app_main(void)
     // Add a short delay to let the tasks run
     vTaskDelay(10);
 
-    while (true) {
-        if (xQueueReceive(app_event_queue, &evt_queue, portMAX_DELAY)) {
-            if (APP_EVENT == evt_queue.event_group) {
-                // User pressed button
-                usb_host_lib_info_t lib_info;
-                ESP_ERROR_CHECK(usb_host_lib_info(&lib_info));
-                if (lib_info.num_devices != 0) {
-                    ESP_LOGW(TAG, "Shutdown with attached devices.");
-                }
-                // End while cycle
-                break;
-            }
-        }
-    }
+    wait_for_quit_event(evt_queue);
 
-    // Deregister client
-    class_driver_client_deregister();
-    vTaskDelay(10);
-
-    // Delete the tasks
-    vTaskDelete(class_driver_task_hdl);
-    vTaskDelete(host_lib_task_hdl);
-
-    // Delete interrupt and queue
-    gpio_isr_handler_remove(static_cast<gpio_num_t>(APP_QUIT_PIN));
-    xQueueReset(app_event_queue);
-    vQueueDelete(app_event_queue);
-    ESP_LOGI(TAG, "End of the example");
+    shutdown_usb_host_app(class_driver_task_hdl, host_lib_task_hdl);
 }
