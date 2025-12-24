@@ -1,193 +1,119 @@
-| Supported Targets | ESP32-P4 | ESP32-S2 | ESP32-S3 |
-| ----------------- | -------- | -------- | -------- |
+| Supported Targets | ESP32-S3 |
+| ----------------- | -------- |
 
-# USB Host Library Example
+# Logitech F710 USB Host Gamepad (ESP32‑S3)
 
-(See the README.md file in the upper level 'examples' directory for more information about examples.)
+This project turns an ESP32‑S3 into a USB host for a Logitech F710 gamepad (XInput mode). It builds on ESP‑IDF's USB Host Library but adds a dedicated class driver and a PS4‑style gamepad abstraction so that your application can react to inputs via a simple callback API, similar to Arduino.
 
-This example demonstrates the basic usage of the [USB Host Library API](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/api-reference/peripherals/usb_host.html) by implementing a pseudo class driver and a Host Library task. The example does the following:
+## Project Goals
 
-1. Install Host Library and register a client
-2. Waits for a device connection
-3. Prints the device's information (such as device/configuration/string descriptors)
-4. Waits for the device to disconnect
-5. Repeats steps 2 to 4 until a user pressess a button, which quits the `app`
-6. If the button has been pressed, while a USB device is still connected, the user will be prompted to remove the device and push the button again to quit the `app`
-7. Deregister the client, uninstall the Host Library and quit the `app`
+- Use the ESP32‑S3 native USB‑OTG peripheral in **host** mode.
+- Detect and talk to a **Logitech F710** in XInput mode (VID `0x046d`, PID `0xc21f`).
+- Continuously read HID input reports over an interrupt IN endpoint.
+- Decode axes, D‑pad, buttons, and triggers into a **typed API**:
+  - Combined PS4/F710 names, e.g. `Triangle_Y`, `Square_X`, `L1_LB`, `R2_RT`.
+  - Stick values as normalized `uint8_t` in `[0, 255]`.
+- Provide a **callback‑based interface** to easily trigger behavior from F710 input.
+- Keep `app_main` tiny and Arduino‑like, with all USB host details isolated.
 
-The example demonstrates the following aspects of the USB Host Library API:
+## Architecture
 
-- How to use the Library API to:
-    - Install and uninstall the USB Host Library
-    - Run the library event handler function and usb host library task
-    - How to handle library events
-- How to use the Client API from a client task to:
-    - Register and deregister a client of the USB Host Library
-    - Run the client event handler functions
-    - How to handle client events via various callbacks
-    - Open and close a device
-    - Get a device's descriptors
+- [main/main.cpp](main/main.cpp)
+  - Minimal ESP‑IDF entry point:
+    ```cpp
+    extern "C" void app_main(void)
+    {
+        usb_host_app_start();
+    }
+    ```
 
-## How to use example
+- [main/usb_host_app.cpp](main/usb_host_app.cpp)
+  - All USB host logic:
+    - Installs and uninstalls the USB Host Library.
+    - Starts the host lib task and the custom class driver task.
+    - Sets up a GPIO (BOOT button) to request shutdown.
+    - Waits for a "quit" event and then shuts down cleanly.
+    - Registers an **F710 example callback** that logs stick movement and a sample button (RB).
 
-### Hardware Required
+- [main/class_driver.cpp](main/class_driver.cpp)
+  - Custom USB host **class driver** for HID gamepads:
+    - Registers as a USB host client.
+    - Detects devices by VID/PID and finds an interrupt IN endpoint.
+    - Claims the appropriate interface and continuously submits `usb_transfer_t` requests.
+    - On each completed transfer, forwards the raw HID report to `F710_handleReport(...)`.
 
-* Development board with USB-OTG support.
-* Follow instruction in [examples/usb/README.md](../../README.md) for specific hardware setup.
+- [main/f710_gamepad.h](main/f710_gamepad.h), [main/f710_gamepad.cpp](main/f710_gamepad.cpp)
+  - F710‑specific decoding and high‑level API:
+    - Decodes XInput‑style reports into an `F710State` structure.
+    - Provides `F710Class F710` with convenient getters:
+      - Sticks: `LStickX_LX()`, `LStickY_LY()`, `RStickX_RX()`, `RStickY_RY()` → `uint8_t`.
+      - D‑pad and buttons: `Triangle_Y()`, `Square_X()`, `Cross_A()`, `Circle_B()`, `L1_LB()`, `R2_RT()`, etc.
+    - Callback API:
+      - `F710.attach(F710NotifyCallback cb);` where `cb(const F710State &state)` is called on every report.
+    - Optional verbose decoding log:
+      - `F710.setVerboseReportLogging(true);` prints raw bytes, axes, and active buttons on each report.
 
-### Configure the project
+## Usage
 
-```
+### Hardware
+
+- ESP32‑S3 development board with USB‑OTG support.
+- Logitech F710 gamepad in **XInput mode** (switch on the back set to `X`).
+- USB‑C/USB‑OTG wiring according to your ESP32‑S3 board's documentation.
+
+### Configure
+
+From the project root:
+
+```bash
 idf.py menuconfig
 ```
 
-* The USB Host Stack has a maximum supported transfer size for control transfer during device enumeration. This size is specified via the USB_HOST_CONTROL_TRANSFER_MAX_SIZE configuration option and has a default value of 256 bytes. Therefore, if devices with length config/string descriptors are used, users may want to increase the size of this configuration.
-* Push button GPIO selection
+Relevant options:
+
+- USB Host stack configuration (defaults are usually fine).
+- GPIO for the **quit button** (`CONFIG_APP_QUIT_PIN`). Pressing this button requests a clean shutdown.
 
 ### Build and Flash
 
-Build the project and flash it to the board, then run monitor tool to view serial output:
-
-```
-idf.py -p PORT flash monitor
+```bash
+idf.py -p /dev/tty.usbserial-XXXX flash monitor
 ```
 
-(Replace PORT with the name of the serial port to use.)
+Replace the port with your board's serial device. Exit the monitor with `Ctrl-]`.
 
-(To exit the serial monitor, type ``Ctrl-]``.)
+On startup you should see logs from:
 
-See the Getting Started Guide for full steps to configure and use ESP-IDF to build projects.
+- `USB host lib` – host library install and teardown.
+- `CLASS` – class driver events and F710 detection.
+- `F710` / `F710_CB` – decoded HID reports and example callback output.
 
-## Example Output
+### Reacting to Gamepad Input
 
-```
-I (305) main_task: Started on CPU0
-I (315) main_task: Calling app_main()
-I (315) USB host lib: USB host library example
-I (315) gpio: GPIO[0]| InputEn: 1| OutputEn: 0| OpenDrain: 0| Pullup: 1| Pulldown: 0| Intr:2 
-I (325) USB host lib: Installing USB Host Library
-I (365) CLASS: Registering Client
-I (745) CLASS: Opening device at address 1
-I (745) CLASS: Getting device information
-I (745) CLASS: 	Full speed
-I (745) CLASS: 	bConfigurationValue 1
-I (745) CLASS: Getting device descriptor
-*** Device descriptor ***
-bLength 18
-bDescriptorType 1
-bcdUSB 2.00
-bDeviceClass 0xef
-bDeviceSubClass 0x2
-bDeviceProtocol 0x1
-bMaxPacketSize0 64
-idVendor 0x303a
-idProduct 0x1001
-bcdDevice 1.00
-iManufacturer 1
-iProduct 2
-iSerialNumber 3
-bNumConfigurations 1
-I (775) CLASS: Getting config descriptor
-*** Configuration descriptor ***
-bLength 9
-bDescriptorType 2
-wTotalLength 98
-bNumInterfaces 3
-bConfigurationValue 1
-iConfiguration 0
-bmAttributes 0xc0
-bMaxPower 500mA
-	*** Interface descriptor ***
-	bLength 9
-	bDescriptorType 4
-	bInterfaceNumber 0
-	bAlternateSetting 0
-	bNumEndpoints 1
-	bInterfaceClass 0x0
-	iInterface 0
-		*** Endpoint descriptor ***
-		bLength 7
-		bDescriptorType 5
-		bEndpointAddress 0x82	EP 2 IN
-		bmAttributes 0x3	INT
-		wMaxPacketSize 64
-		bInterval 1
-	*** Interface descriptor ***
-	bLength 9
-	bDescriptorType 4
-	bInterfaceNumber 1
-	bAlternateSetting 0
-	bNumEndpoints 2
-	bInterfaceClass 0x0
-	iInterface 0
-		*** Endpoint descriptor ***
-		bLength 7
-		bDescriptorType 5
-		bEndpointAddress 0x1	EP 1 OUT
-		bmAttributes 0x2	BULK
-		wMaxPacketSize 64
-		bInterval 1
-		*** Endpoint descriptor ***
-		bLength 7
-		bDescriptorType 5
-		bEndpointAddress 0x81	EP 1 IN
-		bmAttributes 0x2	BULK
-		wMaxPacketSize 64
-		bInterval 1
-	*** Interface descriptor ***
-	bLength 9
-	bDescriptorType 4
-	bInterfaceNumber 2
-	bAlternateSetting 0
-	bNumEndpoints 2
-	bInterfaceClass 0x1
-	iInterface 0
-		*** Endpoint descriptor ***
-		bLength 7
-		bDescriptorType 5
-		bEndpointAddress 0x2	EP 2 OUT
-		bmAttributes 0x2	BULK
-		wMaxPacketSize 64
-		bInterval 1
-		*** Endpoint descriptor ***
-		bLength 7
-		bDescriptorType 5
-		bEndpointAddress 0x83	EP 3 IN
-		bmAttributes 0x2	BULK
-		wMaxPacketSize 64
-		bInterval 1
-I (855) CLASS: Getting Manufacturer string descriptor
-Espressif
-I (855) CLASS: Getting Product string descriptor
-USB JTAG/serial debug unit
-I (865) CLASS: Getting Serial Number string descriptor
-7C:DF:A1:E0:10:50
-W (2855) USB host lib: To shutdown example, remove all USB devices and press button again.
-E (6135) USBH: Device 1 gone
-I (9545) CLASS: Deregistering Client
-I (9545) USB host lib: No more clients
-I (9545) USB host lib: All devices marked as free
-I (9545) USB host lib: No more clients and devices
-I (9645) USB host lib: End of the example
-I (9645) main_task: Returned from app_main()
+By default, [main/usb_host_app.cpp](main/usb_host_app.cpp) registers an example callback:
+
+```cpp
+static void f710_example_callback(const F710State &state)
+{
+    uint8_t lx = F710.LStickX_LX();
+    uint8_t ly = F710.LStickY_LY();
+    uint8_t rx = F710.RStickX_RX();
+    uint8_t ry = F710.RStickY_RY();
+
+    if (lx != 128 || ly != 128 || rx != 128 || ry != 128) {
+        ESP_LOGI("F710_CB", "Sticks: LX=%u LY=%u RX=%u RY=%u",
+                 (unsigned)lx, (unsigned)ly, (unsigned)rx, (unsigned)ry);
+    }
+
+    if (F710.R1_RB()) {
+        ESP_LOGI("F710_CB", "RB Pressed");
+    }
+}
 ```
 
-## Troubleshooting
+You can replace this with your own logic, for example mapping sticks and buttons to tank steering or other application behavior.
 
-To obtain more debug, users should set the [log level](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/api-reference/system/log.html) to debug via menuconfig.
+## Notes
 
-### Failing Enumeration
-
-```
-I (262) cpu_start: Starting scheduler on PRO CPU.
-I (268) DAEMON: Installing USB Host Library
-I (298) CLASS: Registering Client
-E (2748) HUB: Short string desc corrupt
-E (2748) HUB: Stage failed: CHECK_SHORT_MANU_STR_DESC
-```
-
-The log output demonstrates a device that has failed. The Hub Driver will output some error logs indicating which stage of enumeration has failed.
-
-### Blank String Descriptors
-
-The current USB Host Library will automatically cache the Manufacturer, Product, and Serial Number string descriptors of the device during enumeration. However, when fetching the string descriptors, the USB Host Library will only fetch those strings descriptors of they of LANGID code 0x0409 (i.e., English - United States). Therefore, if the example does not print a particular descriptor, it is likely that the string descriptor was not cached during enumeration.
+- The design intentionally keeps `app_main` in [main/main.cpp](main/main.cpp) very small, mirroring an Arduino‑style `setup()` and delegating all USB host details to [main/usb_host_app.cpp](main/usb_host_app.cpp).
+- The F710 abstraction is designed so the same logical gamepad API can later be reused in an Arduino project or with other controllers (e.g., PS4) by keeping method names consistent.
